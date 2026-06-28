@@ -11,6 +11,8 @@
 当然以上麻烦对于深度学习模型都可以很简单解决。
 '''
 
+import os
+
 import cv2
 import numpy as np
 
@@ -26,6 +28,8 @@ def alpha2white(img):
     :param img:
     :return:
     '''
+    if img is None or img.ndim != 3 or img.shape[2] != 4:
+        raise ValueError('缺口图必须为4通道(BGRA)图片')
     sp = img.shape
     width = sp[0]
     height = sp[1]
@@ -45,7 +49,8 @@ def find_part_about_hk(img, safe_space=5):
     # h158 * w60
     gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     part_of_index = np.where(gray_img.sum(axis=1) > 0)
-    # print(part_of_index)
+    if len(part_of_index[0]) == 0:
+        raise RuntimeError('缺口图中未找到有效区域')
     # 得到滑块对应的区域大小
     min_part = list(part_of_index)[0][0]
     max_part = list(part_of_index)[0][-1]
@@ -70,13 +75,22 @@ def get_roi(img, init_min_y, init_max_y, safe_space=5):
 
 
 def run(img_path):
-    small_img = cv2.imread('./{}.png'.format(img_path), -1)
+    small_img_path = './{}.png'.format(img_path)
+    big_img_path = './{}.jpg'.format(img_path)
+    if not os.path.isfile(small_img_path):
+        raise FileNotFoundError(f'无法读取小图: {small_img_path}')
+    if not os.path.isfile(big_img_path):
+        raise FileNotFoundError(f'无法读取大图: {big_img_path}')
+    small_img = cv2.imread(small_img_path, -1)
+    if small_img is None:
+        raise FileNotFoundError(f'无法解码小图: {small_img_path}')
     small_img = alpha2white(small_img)
-    # show_img(small_img)
     min_part, max_part, hk_img = find_part_about_hk(small_img)
     h, w, c = hk_img.shape
 
-    big_img = cv2.imread('./{}.jpg'.format(img_path))
+    big_img = cv2.imread(big_img_path)
+    if big_img is None:
+        raise FileNotFoundError(f'无法解码大图: {big_img_path}')
     roi_img_gray, roi_img_rbg = get_roi(big_img, min_part, max_part)
 
     # 进行边缘检测
@@ -101,4 +115,7 @@ def run(img_path):
 
 if __name__ == '__main__':
     for i in range(11):
-        run(i+1)
+        try:
+            run(i + 1)
+        except (FileNotFoundError, ValueError, RuntimeError) as e:
+            print(f'图片 {i + 1} 处理失败: {e}')
