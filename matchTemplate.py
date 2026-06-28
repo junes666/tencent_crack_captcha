@@ -25,6 +25,12 @@ def alpha2white(img):
     :param img:
     :return:
     '''
+    if img is None:
+        raise ValueError('缺口图片为空')
+    if img.ndim != 3 or img.shape[2] != 4:
+        raise ValueError(
+            f'缺口图片需要包含 alpha 通道(4通道BGRA)，当前通道数: {img.shape[2] if img.ndim == 3 else img.ndim}'
+        )
     sp = img.shape
     width = sp[0]
     height = sp[1]
@@ -49,7 +55,15 @@ def get_roi(img, init_y, ksize=136):
     :param init_y: 请求缺口图时返回的缺口图初始y坐标
     :param ksize: 缺口图的大小
     '''
+    if img is None:
+        raise ValueError('输入图片为空，请检查图片路径是否正确')
+    if img.ndim != 3:
+        raise ValueError('输入图片格式不正确，需要彩色图片(3通道)')
     (h, w, c) = img.shape
+    if init_y < 0 or init_y + ksize > h:
+        raise ValueError(
+            f'init_y={init_y} 超出图片范围(高度={h}, ksize={ksize})'
+        )
     roi_img_rbg = img[init_y:init_y+ksize, int(w/2):w]
     # show_img(roi_img)
     roi_img_gray = cv2.cvtColor(roi_img_rbg, cv2.COLOR_BGR2GRAY)
@@ -73,46 +87,62 @@ def preprocess_roi(roi_img):
     # show_img(erod)
     return erod
 
-def run(bing_img_path, small_img_path):
+def run(bing_img_path, small_img_path, init_y):
     '''
     模板匹配canny边缘检测后的两个图片---匹配线条
-    :param bing_img_path:
-    :param small_img_path:
-    :return:
+    :param bing_img_path: 大图路径
+    :param small_img_path: 缺口小图路径
+    :param init_y: 缺口起始y坐标
+    :return: 匹配到的x坐标列表
     '''
     # 读取原始大图，并获得roi区域的灰度结果用于匹配
     big_img = cv2.imread(bing_img_path)
+    if big_img is None:
+        raise FileNotFoundError(f'无法读取大图: {bing_img_path}')
     roi_img_gray, roi_img_rbg = get_roi(big_img, init_y)
     big_canny = cv2.Canny(roi_img_gray, 25, 75)
     show_img(big_canny)
 
     # 读取匹配的缺口图
     small_img = cv2.imread(small_img_path, -1)
+    if small_img is None:
+        raise FileNotFoundError(f'无法读取缺口图: {small_img_path}')
     small_img = cv2.cvtColor(alpha2white(small_img), cv2.COLOR_BGR2GRAY)
     height, width = small_img.shape
     # 边缘检测
     small_canny = cv2.Canny(small_img, 25, 75)
     show_img(small_canny)
     res = cv2.matchTemplate(image=big_canny, templ=small_canny, method=cv2.TM_CCOEFF_NORMED)
-    print(np.max(res))
-    loc = np.where(res == np.max(res))
-    # print(loc)
+    max_val = np.max(res)
+    if max_val < 0.1:
+        raise RuntimeError(
+            f'模板匹配置信度过低({max_val:.4f})，可能未找到缺口'
+        )
+    loc = np.where(res == max_val)
     # 可能匹配多个目标的固定写法，如果是确定只有一个目标可以用 minMaxLoc 函数处理，从loc中遍历得到的左上坐标 pt -> (10, 10)
+    px_list = []
     for pt in zip(*loc[::-1]):
         # 指定左上和右下坐标 画矩形
         cv2.rectangle(roi_img_rbg, pt, (pt[0] + width, pt[1] + height), color=(0, 0, 255), thickness=2)
+        px_list.append(pt[0])
     show_img(roi_img_rbg)
+    if not px_list:
+        raise RuntimeError('模板匹配未找到任何匹配位置')
+    return px_list
 
 
-def run2(bing_img_path, small_img_path):
+def run2(bing_img_path, small_img_path, init_y):
     '''
     模板匹配二值化后的两个图片---匹配图案
-    :param bing_img_path:
-    :param small_img_path:
-    :return:
+    :param bing_img_path: 大图路径
+    :param small_img_path: 缺口小图路径
+    :param init_y: 缺口起始y坐标
+    :return: 匹配到的x坐标列表
     '''
     # 读取原始大图，并获得roi区域的灰度结果用于匹配
     big_img = cv2.imread(bing_img_path)
+    if big_img is None:
+        raise FileNotFoundError(f'无法读取大图: {bing_img_path}')
     roi_img_gray, roi_img_rbg = get_roi(big_img, init_y)
     threshold1 = cv2.adaptiveThreshold(src=roi_img_gray, maxValue=255, adaptiveMethod=cv2.ADAPTIVE_THRESH_GAUSSIAN_C,
                                       thresholdType=cv2.THRESH_BINARY_INV, blockSize=115, C=1)
@@ -120,25 +150,36 @@ def run2(bing_img_path, small_img_path):
 
     # 读取匹配的缺口图
     small_img = cv2.imread(small_img_path, -1)
+    if small_img is None:
+        raise FileNotFoundError(f'无法读取缺口图: {small_img_path}')
     small_img = cv2.cvtColor(alpha2white(small_img), cv2.COLOR_BGR2GRAY)
     height, width = small_img.shape
     ret, threshold = cv2.threshold(src=small_img, thresh=1, maxval=255, type=cv2.THRESH_BINARY)
     # show_img(threshold)
 
     res = cv2.matchTemplate(image=threshold1, templ=threshold, method=cv2.TM_CCOEFF_NORMED)
-    # print(res)
-    loc = np.where(res == np.max(res))
+    max_val = np.max(res)
+    if max_val < 0.1:
+        raise RuntimeError(
+            f'模板匹配置信度过低({max_val:.4f})，可能未找到缺口'
+        )
+    loc = np.where(res == max_val)
     # 可能匹配多个目标的固定写法，如果是确定只有一个目标可以用 minMaxLoc 函数处理，从loc中遍历得到的左上坐标 pt -> (10, 10)
+    px_list = []
     for pt in zip(*loc[::-1]):
         # 指定左上和右下坐标 画矩形
         cv2.rectangle(roi_img_rbg, pt, (pt[0] + width, pt[1] + height), color=(0, 0, 255), thickness=2)
-        print(pt[0])
+        px_list.append(pt[0])
     show_img(roi_img_rbg)
+    if not px_list:
+        raise RuntimeError('模板匹配未找到任何匹配位置')
+    return px_list
 
 if __name__ == '__main__':
-    # 验证码图片的宽度
-    captcha_width = 680
     # 缺口（小图）起始的坐标 y，请求验证码时返回的json文件中可以获取到
-    # 以下为测试文件中的10个缺口起始 y 坐标
     init_y = 30
-    run2('./10.jpg', '10_1.png')
+    try:
+        px_list = run2('./10.jpg', '10_1.png', init_y)
+        print(f'匹配结果: {px_list}')
+    except (FileNotFoundError, ValueError, RuntimeError) as e:
+        print(f'处理失败: {e}')

@@ -31,7 +31,15 @@ def get_roi(img, init_y, ksize=136):
     :param init_y: 请求缺口图时返回的缺口图初始y坐标
     :param ksize: 缺口图的大小
     '''
+    if img is None:
+        raise ValueError('输入图片为空，请检查图片路径是否正确')
+    if img.ndim != 3:
+        raise ValueError('输入图片格式不正确，需要彩色图片(3通道)')
     (h, w, c) = img.shape
+    if init_y < 0 or init_y + ksize > h:
+        raise ValueError(
+            f'init_y={init_y} 超出图片范围(高度={h}, ksize={ksize})'
+        )
     roi_img_rbg = img[init_y:init_y+ksize, int(w/2):w]
     # show_img(roi_img)
     roi_img_gray = cv2.cvtColor(roi_img_rbg, cv2.COLOR_BGR2GRAY)
@@ -85,27 +93,32 @@ def find_contours(proi_img, roi_img_rbg):
                 px_list.append(x)
     return px_list
 
-def get_px(px_list):
+def get_px(px_list, captcha_width):
     '''
     将检测到的px结果进行均方求和，获得平均结果作为最终检测结果
-    :param px_list:
+    :param px_list: 候选坐标列表
+    :param captcha_width: 验证码图片的宽度
     :return:
     '''
-    if px_list == []:
-        print('检测失败')
-        return -1
-    else:
-        answer = sum(px_list) // len(px_list) + int(captcha_width/2)
-        print(answer)
-        return answer
+    if not px_list:
+        raise RuntimeError('检测失败：未找到符合条件的缺口轮廓')
+    answer = sum(px_list) // len(px_list) + int(captcha_width / 2)
+    return answer
 
-def run(img_path):
+def run(img_path, init_y, captcha_width=680):
+    '''
+    :param img_path: 图片路径
+    :param init_y: 缺口起始y坐标
+    :param captcha_width: 验证码图片的宽度
+    '''
     img = cv2.imread(img_path)
-    roi_img_gray, roi_img_rbg = get_roi(img, init_y_list[i])
+    if img is None:
+        raise FileNotFoundError(f'无法读取图片: {img_path}')
+    roi_img_gray, roi_img_rbg = get_roi(img, init_y)
     # show_img(roi_img_gray)
     canny_img = preprocess_roi(roi_img_gray)
     px_list = find_contours(canny_img, roi_img_rbg)
-    px = get_px(px_list)
+    px = get_px(px_list, captcha_width)
     return px
 
 if __name__ == '__main__':
@@ -115,7 +128,11 @@ if __name__ == '__main__':
     # 以下为测试文件中的7个缺口起始 y 坐标
     init_y_list = [30, 86, 82, 158, 32, 30, 50, 56, 106, 30]
     for i in range(10):
-        run('{}.jpg'.format(i + 1))
+        try:
+            px = run('{}.jpg'.format(i + 1), init_y_list[i], captcha_width)
+            print(px)
+        except (FileNotFoundError, ValueError, RuntimeError) as e:
+            print(f'图片 {i + 1}.jpg 处理失败: {e}')
 
 '''
 answer:
