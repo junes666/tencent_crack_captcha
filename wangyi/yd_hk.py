@@ -11,30 +11,16 @@
 当然以上麻烦对于深度学习模型都可以很简单解决。
 '''
 
+import sys
+import os
+
+sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+
 import cv2
 import numpy as np
 
-def show_img(img):
-    # 摁下 任意键 可以继续执行程序
-    cv2.imshow('img', img)
-    cv2.waitKey(0)
-    cv2.destroyWindow('img')
+from utils import show_img, alpha2white, match_template_and_draw
 
-def alpha2white(img):
-    '''
-    将透明的缺口图转换为黑色背景的缺口图
-    :param img:
-    :return:
-    '''
-    sp = img.shape
-    width = sp[0]
-    height = sp[1]
-    for yh in range(height):
-        for xw in range(width):
-            color_d = img[xw, yh]
-            if (color_d[3] != 255):  # 找到alpha通道不為255的像素
-                img[xw, yh] = [0, 0, 0, 0]  # 改變這個像素
-    return img
 
 def find_part_about_hk(img, safe_space=5):
     '''
@@ -46,7 +32,6 @@ def find_part_about_hk(img, safe_space=5):
     gray_img = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY)
     part_of_index = np.where(gray_img.sum(axis=1) > 0)
     # print(part_of_index)
-    # 得到滑块对应的区域大小
     min_part = list(part_of_index)[0][0]
     max_part = list(part_of_index)[0][-1]
     # print(min_part, max_part)
@@ -60,8 +45,9 @@ def get_roi(img, init_min_y, init_max_y, safe_space=5):
     '''
     从原始的大图中截取出 可能存在小图的区域
     :param img: 原始大图
-    :param init_y: 请求缺口图时返回的缺口图初始y坐标
-    :param ksize: 缺口图的大小
+    :param init_min_y: 缺口区域最小y坐标
+    :param init_max_y: 缺口区域最大y坐标
+    :param safe_space: 安全边距
     '''
     roi_img_rbg = img[init_min_y-safe_space+2:init_max_y+safe_space+2, :]
     # show_img(roi_img_rbg)
@@ -79,24 +65,13 @@ def run(img_path):
     big_img = cv2.imread('./{}.jpg'.format(img_path))
     roi_img_gray, roi_img_rbg = get_roi(big_img, min_part, max_part)
 
-    # 进行边缘检测
     roi_img_canny = cv2.Canny(roi_img_gray, 300, 300)
     hk_img_canny = cv2.Canny(cv2.cvtColor(hk_img, cv2.COLOR_BGR2GRAY), 400, 400)
 
     cv2.imshow('1', roi_img_canny)
     cv2.imshow('2', hk_img_canny)
 
-    res = cv2.matchTemplate(image=roi_img_canny, templ=hk_img_canny, method=cv2.TM_CCOEFF_NORMED)
-    # print(res)
-    print(np.max(res))  # 匹配的最大概率
-    loc = np.where(res == np.max(res))
-
-    # 可能匹配多个目标的固定写法，如果是确定只有一个目标可以用 minMaxLoc 函数处理，从loc中遍历得到的左上坐标 pt -> (10, 10)
-    for pt in zip(*loc[::-1]):
-        # 指定左上和右下坐标 画矩形
-        cv2.rectangle(roi_img_rbg, pt, (pt[0] + w, pt[1] + h), color=(0, 0, 255), thickness=2)
-        print(pt[0])
-    show_img(roi_img_rbg)
+    match_template_and_draw(roi_img_canny, hk_img_canny, roi_img_rbg, w, h)
 
 
 if __name__ == '__main__':

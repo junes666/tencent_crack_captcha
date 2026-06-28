@@ -16,25 +16,8 @@ sess: ""
 
 import cv2
 import numpy as np
-from copy import deepcopy
 
-def show_img(img):
-    cv2.imshow('img', img)
-    cv2.waitKey(0)
-    cv2.destroyWindow('img')
-
-def get_roi(img, init_y, ksize=136):
-    '''
-    从原始的大图中截取出 可能存在小图的区域
-    :param img: 原始大图
-    :param init_y: 请求缺口图时返回的缺口图初始y坐标
-    :param ksize: 缺口图的大小
-    '''
-    (h, w, c) = img.shape
-    roi_img_rbg = img[init_y:init_y+ksize, int(w/2):w]
-    # show_img(roi_img)
-    roi_img_gray = cv2.cvtColor(roi_img_rbg, cv2.COLOR_BGR2GRAY)
-    return roi_img_gray, roi_img_rbg
+from utils import show_img, get_roi, find_contours as _find_contours, get_px
 
 def preprocess_roi(roi_img):
     '''
@@ -54,50 +37,17 @@ def preprocess_roi(roi_img):
     return canny_img
 
 def find_contours(proi_img, roi_img_rbg):
-    contours, hierarchy = cv2.findContours(proi_img, cv2.RETR_TREE, cv2.CHAIN_APPROX_NONE)
-    # cv2.drawContours(roi_img_rbg, contours, -1, (0, 255, 255), 1)
-    # show_img(roi_img_rbg)
-    draw_img = deepcopy(roi_img_rbg)
-    # 存放所有可能的px坐标结果
-    px_list = []
-    for i in range(len(contours)):
-        # 计算当前轮廓的面积
-        area = cv2.contourArea(contours[i])
-        # print(area)
-        # 过滤面积过大和过小的轮廓
-        if area > 5000 and area < 9000:
-            cv2.drawContours(draw_img, contours, i, (0, 0, 0), 1)
-            # 求最大外接矩形
-            x, y, w, h = cv2.boundingRect(contours[i])
-            # 过滤最小外接矩形面积过大或过小的轮廓
-            if not ((w * h) > 12000 or (w * h) < 7000):
-                cv2.rectangle(draw_img, (x, y), (x + w, y + h), color=(255, 0, 0), thickness=2)
-                # print(w*h)
-                show_img(draw_img)
-                draw_img = deepcopy(roi_img_rbg)
-                px_list.append(x)
-    return px_list
-
-def get_px(px_list):
-    '''
-    将检测到的px结果进行均方求和，获得平均结果作为最终检测结果
-    :param px_list:
-    :return:
-    '''
-    if px_list == []:
-        print('检测失败')
-        return -1
-    else:
-        answer = sum(px_list) // len(px_list) + int(captcha_width/2)
-        print(answer)
-        return answer
+    return _find_contours(
+        proi_img, roi_img_rbg,
+        area_range=(5000, 9000), rect_area_range=(7000, 12000)
+    )
 
 def run(img_path):
     img = cv2.imread(img_path)
     roi_img_gray, roi_img_rbg = get_roi(img, init_y_list[i])
     proi_img = preprocess_roi(roi_img_gray)
     px_list = find_contours(proi_img, roi_img_rbg)
-    px = get_px(px_list)
+    px = get_px(px_list, captcha_width)
     return px
 
 
