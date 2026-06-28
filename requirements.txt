@@ -1,0 +1,5 @@
+# Pinned dependencies to avoid supply-chain attacks and known vulnerabilities.
+# numpy <1.22.0 has CVE-2021-41495 / CVE-2021-41496 (buffer overflows).
+# opencv-python <4.8.0 has CVE-2023-2617 / CVE-2023-2618 (heap overflows).
+numpy>=1.22.2,<3.0.0
+opencv-python>=4.8.1.78,<5.0.0
